@@ -1,0 +1,1429 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>リズムゲーム</title>
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+
+      :root {
+        --bg: #f6f1ea;
+        --bg-deep: #ece3d6;
+        --panel: #fffaf3;
+        --ink: #2b2118;
+        --ink-soft: #6f6152;
+        --line: #ddd0bd;
+        --stage: #17120e;
+        --stage-2: #241b14;
+        --lane-line: rgba(255, 235, 205, 0.14);
+        --hit-line: #ffb340;
+        --accent: #e4572e;
+        --accent-ink: #ffffff;
+        --lane1: #ff5d5d;
+        --lane2: #ffb340;
+        --lane3: #3ec97e;
+        --lane4: #4aa8ff;
+        --perfect: #ffb340;
+        --great: #3ec97e;
+        --good: #4aa8ff;
+        --miss: #9a8d7d;
+        --shadow: 0 10px 30px rgba(60, 40, 15, 0.16);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14100c;
+          --bg-deep: #0d0a08;
+          --panel: #1f1812;
+          --ink: #f3e9da;
+          --ink-soft: #b3a48f;
+          --line: #3a2f23;
+          --stage: #0c0906;
+          --stage-2: #171008;
+          --lane-line: rgba(255, 235, 205, 0.12);
+          --shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+      }
+
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", system-ui, sans-serif;
+        background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+        color: var(--ink);
+        -webkit-tap-highlight-color: transparent;
+        overflow-x: hidden;
+      }
+
+      .wrap {
+        max-width: 560px;
+        margin: 0 auto;
+        padding: 14px 14px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-height: 100%;
+      }
+
+      /* ---------- HUD ---------- */
+      .hud {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: end;
+        gap: 8px;
+        padding: 2px 4px 0;
+      }
+      .hud .label {
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: var(--ink-soft);
+        font-weight: 700;
+      }
+      .hud .score {
+        font-size: 30px;
+        font-weight: 800;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud .combo-box { text-align: center; }
+      .hud .combo {
+        font-size: 30px;
+        font-weight: 800;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+        transition: transform 0.08s ease;
+      }
+      .hud .combo.pop { transform: scale(1.18); }
+      .hud .combo-sub { font-size: 11px; letter-spacing: 0.2em; color: var(--ink-soft); font-weight: 700; }
+      .hud .life-box { text-align: right; }
+      .life-bar {
+        width: 110px; max-width: 28vw; height: 10px;
+        background: var(--line);
+        border-radius: 99px;
+        overflow: hidden;
+        margin-top: 6px;
+        margin-left: auto;
+      }
+      .life-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #3ec97e, #ffb340);
+        border-radius: 99px;
+        transition: width 0.15s ease;
+      }
+      .life-fill.low { background: #ff5d5d; }
+      .life-fill.max {
+        background: linear-gradient(90deg, #ff5da2, #ffb340, #ffe95c, #3ec97e, #4aa8ff);
+        background-size: 200% 100%;
+        animation: feverFlow 1.8s linear infinite;
+        box-shadow: 0 0 10px rgba(255, 200, 60, 0.9);
+      }
+      @keyframes feverFlow {
+        0% { background-position: 0% 0; }
+        100% { background-position: 200% 0; }
+      }
+
+      /* ---------- Stage ---------- */
+      .stage-frame {
+        position: relative;
+        border-radius: 18px;
+        overflow: hidden;
+        background: linear-gradient(180deg, var(--stage-2), var(--stage));
+        box-shadow: var(--shadow);
+        border: 1px solid rgba(0,0,0,0.25);
+        transition: box-shadow 0.25s ease, border-color 0.25s ease;
+      }
+      .stage-frame.fever-max {
+        border-color: rgba(255, 200, 60, 0.95);
+        /* Static glow only: animating a large blurred box-shadow forces a
+           full repaint of the stage every frame and made FEVER feel heavy
+           on phones, so the frame no longer pulses. */
+        box-shadow: 0 0 0 2px rgba(255, 200, 60, 0.75), 0 0 28px rgba(255, 180, 0, 0.55), var(--shadow);
+      }
+      .stage {
+        position: relative;
+        height: min(62vh, 560px);
+        min-height: 380px;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .lanes {
+        position: absolute; inset: 0;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .lane {
+        position: relative;
+        border-right: 1px solid var(--lane-line);
+      }
+      .lane:last-child { border-right: none; }
+      .lane.flash::after {
+        content: "";
+        position: absolute; inset: 0;
+        background: linear-gradient(180deg, transparent 55%, var(--lane-glow) 130%);
+        opacity: 0.85;
+      }
+      .lane[data-lane="0"] { --lane-glow: var(--lane1); }
+      .lane[data-lane="1"] { --lane-glow: var(--lane2); }
+      .lane[data-lane="2"] { --lane-glow: var(--lane3); }
+      .lane[data-lane="3"] { --lane-glow: var(--lane4); }
+
+      .note {
+        position: absolute;
+        left: 8%;
+        width: 84%;
+        height: 22px;
+        border-radius: 8px;
+        transform: translateY(-30px);
+        will-change: transform;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.45), inset 0 2px 0 rgba(255,255,255,0.45);
+      }
+      .note[data-lane="0"] { background: linear-gradient(180deg, #ff8a8a, var(--lane1)); }
+      .note[data-lane="1"] { background: linear-gradient(180deg, #ffd27a, var(--lane2)); }
+      .note[data-lane="2"] { background: linear-gradient(180deg, #7fe3ab, var(--lane3)); }
+      .note[data-lane="3"] { background: linear-gradient(180deg, #8ec9ff, var(--lane4)); }
+      .note.hold {
+        height: auto;
+        border-radius: 8px;
+        opacity: 0.92;
+      }
+      .note.hold.holding {
+        opacity: 1;
+        filter: brightness(1.28) saturate(1.2);
+        box-shadow: 0 0 0 3px rgba(255,255,255,0.85), 0 0 22px rgba(255, 200, 80, 0.95), 0 3px 10px rgba(0,0,0,0.45), inset 0 2px 0 rgba(255,255,255,0.6);
+      }
+      .note.hold.released {
+        opacity: 0.35;
+        filter: grayscale(0.7);
+      }
+
+      .hit-zone {
+        position: absolute;
+        left: 0; right: 0;
+        height: 64px;
+        pointer-events: none;
+      }
+      .hit-line {
+        position: absolute; left: 0; right: 0; top: 0;
+        height: 3px;
+        background: var(--hit-line);
+        box-shadow: 0 0 12px rgba(255, 179, 64, 0.8);
+      }
+      .targets {
+        position: absolute; left: 0; right: 0; top: 8px;
+        display: grid; grid-template-columns: repeat(4, 1fr);
+      }
+      .target {
+        margin: 0 auto;
+        width: 46px; height: 46px;
+        border-radius: 50%;
+        border: 3px solid rgba(255,255,255,0.35);
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 800; font-size: 15px;
+        color: rgba(255,255,255,0.55);
+        transition: transform 0.06s ease, border-color 0.06s ease, background 0.06s ease;
+      }
+      .target[data-lane="0"] { --c: var(--lane1); }
+      .target[data-lane="1"] { --c: var(--lane2); }
+      .target[data-lane="2"] { --c: var(--lane3); }
+      .target[data-lane="3"] { --c: var(--lane4); }
+      .target.on {
+        border-color: var(--c);
+        background: color-mix(in srgb, var(--c) 35%, transparent);
+        color: #fff;
+        transform: scale(1.12);
+      }
+
+      .judge {
+        position: absolute;
+        left: 0; right: 0;
+        text-align: center;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        pointer-events: none;
+        opacity: 0;
+        text-shadow: 0 2px 14px rgba(0,0,0,0.6);
+      }
+      .judge.show { animation: judgePop 0.45s ease-out forwards; }
+      .judge.perfect { color: var(--perfect); }
+      .judge.great { color: var(--great); }
+      .judge.good { color: var(--good); }
+      .judge.miss { color: var(--miss); }
+      .judge.hold { color: #fff; font-size: 24px; letter-spacing: 0.18em; }
+      @keyframes judgePop {
+        0% { opacity: 0; transform: scale(0.6) translateY(6px); }
+        25% { opacity: 1; transform: scale(1.15) translateY(0); }
+        45% { transform: scale(1); }
+        75% { opacity: 1; }
+        100% { opacity: 0; transform: scale(1) translateY(-8px); }
+      }
+      /* ---------- FEVER MAX sparkles ---------- */
+      .sparkle-layer {
+        position: absolute; inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 4;
+      }
+      .sparkle {
+        position: absolute;
+        line-height: 1;
+        pointer-events: none;
+        /* Single soft glow only — the old double text-shadow made every
+           sparkle expensive to paint. No will-change: with many sparkles
+           alive at once it just wastes layer memory. */
+        text-shadow: 0 0 6px rgba(255, 210, 80, 0.85);
+        /* "both" so a sparkle waiting out its stagger delay stays
+           invisible (0% keyframe) instead of flashing fully opaque. */
+        animation: sparkleFloat 1s ease-out both;
+      }
+      @keyframes sparkleFloat {
+        0% { opacity: 0; transform: translate(0, 12px) scale(0.3); }
+        18% { opacity: 1; transform: translate(calc(var(--dx, 0px) * 0.3), 0) scale(1.15); }
+        100% { opacity: 0; transform: translate(var(--dx, 0px), -56px) scale(0.9); }
+      }
+      .fever-banner {
+        position: absolute;
+        left: 0; right: 0; top: 16%;
+        text-align: center;
+        font-size: 36px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #ffe95c;
+        text-shadow: 0 0 14px rgba(255, 180, 0, 0.95), 0 0 34px rgba(255, 120, 60, 0.8), 0 3px 10px rgba(0,0,0,0.65);
+        pointer-events: none;
+        opacity: 0;
+        z-index: 6;
+      }
+      .fever-banner .banner-sub {
+        display: block;
+        font-size: 13px;
+        letter-spacing: 0.34em;
+        color: #fff3c4;
+        margin-top: 4px;
+        text-shadow: 0 2px 8px rgba(0,0,0,0.7);
+      }
+      .fever-banner.show { animation: feverBannerPop 1.8s ease-out forwards; }
+      @keyframes feverBannerPop {
+        0% { opacity: 0; transform: scale(0.55) translateY(10px); }
+        16% { opacity: 1; transform: scale(1.14) translateY(0); }
+        30% { transform: scale(1); }
+        78% { opacity: 1; transform: scale(1) translateY(-4px); }
+        100% { opacity: 0; transform: scale(1.02) translateY(-14px); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .judge.show { animation-duration: 0.01s; }
+        .hud .combo { transition: none; }
+        .life-fill.max { animation: none; }
+        .stage-frame.fever-max { animation: none; }
+        .sparkle { animation-duration: 0.01s; }
+        .fever-banner.show { animation-duration: 0.6s; }
+      }
+
+      /* ---------- Overlays ---------- */
+      .overlay {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        gap: 14px;
+        text-align: center;
+        padding: 24px;
+        background: rgba(12, 8, 5, 0.78);
+        backdrop-filter: blur(3px);
+        color: #f7ecdc;
+        z-index: 5;
+        overflow-y: auto;
+      }
+      .overlay[hidden] { display: none; }
+      .overlay h1 {
+        margin: 0;
+        font-size: 34px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+      }
+      .overlay h1 .note-char { color: var(--hit-line); }
+      .overlay p { margin: 0; font-size: 14px; line-height: 1.8; color: #d9cbb4; }
+      .count-num {
+        font-size: 92px; font-weight: 900; line-height: 1;
+        color: var(--hit-line);
+        text-shadow: 0 4px 24px rgba(255,179,64,0.5);
+      }
+
+      .btn {
+        appearance: none;
+        border: none;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 800;
+        border-radius: 99px;
+        padding: 12px 30px;
+        min-height: 48px;
+        font-size: 16px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        box-shadow: 0 6px 18px rgba(228, 87, 46, 0.4);
+        transition: transform 0.08s ease, filter 0.08s ease;
+      }
+      .btn:hover { filter: brightness(1.07); }
+      .btn:active { transform: scale(0.96); }
+      .btn.ghost {
+        background: transparent;
+        color: #f7ecdc;
+        border: 2px solid rgba(247, 236, 220, 0.4);
+        box-shadow: none;
+      }
+      .btn.small { padding: 8px 20px; min-height: 40px; font-size: 14px; }
+
+      .songs { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 340px; }
+      .song-btn {
+        appearance: none; cursor: pointer; font: inherit;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 12px 16px; min-height: 52px;
+        border-radius: 14px;
+        border: 2px solid rgba(247,236,220,0.25);
+        background: rgba(255,255,255,0.06);
+        color: #f7ecdc;
+        text-align: left;
+        transition: border-color 0.1s ease, background 0.1s ease;
+      }
+      .song-btn.selected { border-color: var(--hit-line); background: rgba(255,179,64,0.14); }
+      .song-btn .song-name { font-weight: 800; font-size: 15px; }
+      .song-btn .song-meta { font-size: 11px; color: #cbbc9f; margin-top: 2px; }
+      .song-btn .stars { color: var(--hit-line); font-size: 13px; letter-spacing: 0.1em; white-space: nowrap; }
+
+      .diff-label {
+        font-size: 12px; font-weight: 800; letter-spacing: 0.18em;
+        color: #cbbc9f; margin-top: 2px;
+      }
+      .diffs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 340px; }
+      .diff-btn {
+        appearance: none; cursor: pointer; font: inherit;
+        display: flex; flex-direction: column; align-items: center; gap: 2px;
+        padding: 10px 6px; min-height: 52px;
+        border-radius: 14px;
+        border: 2px solid rgba(247,236,220,0.25);
+        background: rgba(255,255,255,0.06);
+        color: #f7ecdc;
+        transition: border-color 0.1s ease, background 0.1s ease;
+      }
+      .diff-btn.selected { border-color: var(--hit-line); background: rgba(255,179,64,0.14); }
+      .diff-btn .diff-name { font-weight: 800; font-size: 14px; }
+      .diff-btn .diff-stars { color: var(--hit-line); font-size: 11px; letter-spacing: 0.08em; }
+      .diff-btn .diff-count { font-size: 11px; color: #cbbc9f; }
+      .result-song { font-size: 14px; font-weight: 700; color: #f7ecdc; }
+
+      .result-rank {
+        font-size: 84px; font-weight: 900; line-height: 1;
+        color: var(--hit-line);
+        text-shadow: 0 4px 26px rgba(255,179,64,0.55);
+      }
+      .result-table {
+        width: 100%; max-width: 320px;
+        border-collapse: collapse;
+        font-size: 15px;
+      }
+      .result-table td { padding: 5px 4px; }
+      .result-table td:first-child { color: #cbbc9f; text-align: left; }
+      .result-table td:last-child { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+      .result-table .total td { border-top: 1px solid rgba(247,236,220,0.3); font-size: 18px; padding-top: 9px; }
+      .fc-badge {
+        display: inline-block;
+        padding: 3px 14px;
+        border-radius: 99px;
+        background: var(--hit-line);
+        color: #2b1c05;
+        font-weight: 900; font-size: 13px; letter-spacing: 0.08em;
+      }
+
+      /* ---------- Controls under stage ---------- */
+      .controls {
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      }
+      .controls .spacer { flex: 1; }
+      .ctl-btn {
+        appearance: none; cursor: pointer; font: inherit;
+        font-size: 13px; font-weight: 700;
+        padding: 8px 16px; min-height: 40px;
+        border-radius: 99px;
+        border: 1.5px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+      }
+      .ctl-btn:active { transform: scale(0.96); }
+      .ctl-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+      .howto {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        font-size: 13px;
+        line-height: 1.9;
+        color: var(--ink-soft);
+      }
+      .howto b { color: var(--ink); }
+      .howto .keys { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+      .key {
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 12px; font-weight: 700; color: var(--ink);
+      }
+      kbd {
+        font-family: inherit;
+        background: var(--bg-deep);
+        border: 1px solid var(--line);
+        border-bottom-width: 3px;
+        border-radius: 6px;
+        padding: 1px 8px;
+        font-weight: 800;
+        min-height: 24px;
+        display: inline-flex; align-items: center;
+      }
+      .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="hud" aria-live="off">
+        <div>
+          <div class="label">SCORE</div>
+          <div class="score" id="score">0</div>
+        </div>
+        <div class="combo-box">
+          <div class="combo" id="combo">0</div>
+          <div class="combo-sub">COMBO</div>
+        </div>
+        <div class="life-box">
+          <div class="label">FEVER</div>
+          <div class="life-bar"><div class="life-fill" id="lifeFill"></div></div>
+        </div>
+      </div>
+
+      <div class="stage-frame" id="stageFrame">
+        <div class="stage" id="stage">
+          <div class="lanes" id="lanes">
+            <div class="lane" data-lane="0"></div>
+            <div class="lane" data-lane="1"></div>
+            <div class="lane" data-lane="2"></div>
+            <div class="lane" data-lane="3"></div>
+          </div>
+          <div class="hit-zone" id="hitZone">
+            <div class="hit-line"></div>
+            <div class="targets">
+              <div class="target" data-lane="0">D</div>
+              <div class="target" data-lane="1">F</div>
+              <div class="target" data-lane="2">J</div>
+              <div class="target" data-lane="3">K</div>
+            </div>
+          </div>
+          <div class="judge" id="judge"></div>
+          <div class="sparkle-layer" id="sparkleLayer" aria-hidden="true"></div>
+          <div class="fever-banner" id="feverBanner" aria-hidden="true">✦ FEVER MAX! ✦<span class="banner-sub">キラキラタイム</span></div>
+
+          <!-- Start overlay -->
+          <div class="overlay" id="startOverlay">
+            <h1>リズム<span class="note-char">♪</span>ゲーム</h1>
+            <p>流れてくるノーツが下のラインに重なった瞬間に、<br />レーンをタップ（またはキー）して叩こう。</p>
+            <div class="songs" id="songList" role="group" aria-label="曲を選ぶ"></div>
+            <div class="diff-label">難易度</div>
+            <div class="diffs" id="diffList" role="group" aria-label="難易度を選ぶ"></div>
+            <button class="btn" id="startBtn">▶ スタート</button>
+          </div>
+
+          <!-- Countdown overlay -->
+          <div class="overlay" id="countOverlay" hidden style="background: rgba(12,8,5,0.35);">
+            <div class="count-num" id="countNum">3</div>
+          </div>
+
+          <!-- Result overlay -->
+          <div class="overlay" id="resultOverlay" hidden>
+            <div class="label" style="color:#cbbc9f; letter-spacing:0.2em; font-size:12px; font-weight:700;">RESULT</div>
+            <div class="result-song" id="resultSong"></div>
+            <div class="result-rank" id="rank">S</div>
+            <div id="fcBadge"></div>
+            <table class="result-table">
+              <tr><td>PERFECT</td><td id="rPerfect">0</td></tr>
+              <tr><td>GREAT</td><td id="rGreat">0</td></tr>
+              <tr><td>GOOD</td><td id="rGood">0</td></tr>
+              <tr><td>MISS</td><td id="rMiss">0</td></tr>
+              <tr><td>最大コンボ</td><td id="rCombo">0</td></tr>
+              <tr class="total"><td>スコア</td><td id="rScore">0</td></tr>
+            </table>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
+              <button class="btn" id="retryBtn">もう一度</button>
+              <button class="btn ghost" id="backBtn">曲を選ぶ</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="ctl-btn" id="pauseBtn" aria-pressed="false">⏸ 一時停止</button>
+        <button class="ctl-btn" id="restartBtn" title="今の曲を最初からやり直す">↺ 最初から</button>
+        <button class="ctl-btn" id="titleBtn" title="曲選択のタイトル画面に戻る">🏠 タイトルに戻る</button>
+        <button class="ctl-btn" id="soundBtn" aria-pressed="true">🔊 音あり</button>
+        <div class="spacer"></div>
+        <label style="font-size:13px; font-weight:700; display:flex; align-items:center; gap:8px; min-height:40px;">
+          速さ
+          <select id="speedSel" style="font:inherit; padding:6px 8px; border-radius:8px; border:1.5px solid var(--line); background:var(--panel); color:var(--ink); min-height:40px;">
+            <option value="0.8">ゆっくり</option>
+            <option value="1" selected>ふつう</option>
+            <option value="1.25">はやい</option>
+            <option value="1.5">超はやい</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="howto">
+        <b>あそびかた</b>：まず曲を選んで、次に難易度を選んでね。曲のメロディーは同じで、難易度によって落ちてくるノーツの数が変わるよ（やさしい＝少なめ、むずかしい＝多め）。ノーツが判定ラインに重なる瞬間に叩くと PERFECT！ 長いノーツは、始まりで押してから<b>終わりまでずっと押しっぱなし</b>にしてね。途中で離すと MISS になるよ。やり直したいときは「↺ 最初から」ボタンでいつでも最初から始められて、曲や難易度を選び直したいときは「🏠 タイトルに戻る」ボタンでタイトル画面に戻れるよ。FEVERゲージがMAXになると「FEVER MAX!」の合図と一緒に画面いっぱいにキラキラが弾けて、枠も金色に光るよ。タイミングが合わなくてもゲームオーバーにはならないから、気軽に楽しんで。
+        <div class="keys">
+          <span class="key"><span class="dot" style="background:var(--lane1)"></span><kbd>D</kbd></span>
+          <span class="key"><span class="dot" style="background:var(--lane2)"></span><kbd>F</kbd></span>
+          <span class="key"><span class="dot" style="background:var(--lane3)"></span><kbd>J</kbd></span>
+          <span class="key"><span class="dot" style="background:var(--lane4)"></span><kbd>K</kbd></span>
+          <span class="key">スマホ・タブレットはレーンをタップ</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      "use strict";
+
+      /* ================= Songs & charts =================
+         Charts are generated from a melody pattern so the notes
+         land exactly on the music the player hears. */
+      const SONGS = [
+        {
+          id: "hoshi",
+          name: "ほしのさんぽ",
+          meta: "ゆったりしたメロディー ・ 約35秒",
+          bpm: 100,
+          // [beatOffset, midiNote, lane, holdBeats]
+          melody: [
+            [0, 72, 1, 0], [1, 76, 2, 0], [2, 79, 3, 0], [3, 76, 2, 0],
+            [4, 81, 3, 1], [6, 79, 2, 0], [7, 76, 1, 0],
+            [8, 74, 1, 0], [9, 76, 2, 0], [10, 77, 2, 0], [11, 76, 1, 0],
+            [12, 74, 0, 1], [14, 72, 1, 0],
+            [16, 72, 1, 0], [17, 76, 2, 0], [18, 79, 3, 0], [19, 76, 2, 0],
+            [20, 81, 3, 1], [22, 79, 2, 0], [23, 84, 3, 0],
+            [24, 83, 2, 0], [25, 81, 3, 0], [26, 79, 2, 0], [27, 76, 1, 0],
+            [28, 74, 0, 2],
+            [32, 72, 0, 0], [33, 74, 1, 0], [34, 76, 2, 0], [35, 79, 3, 0],
+            [36, 76, 2, 0], [37, 74, 1, 0], [38, 72, 0, 1],
+            [40, 69, 0, 0], [41, 72, 1, 0], [42, 74, 2, 0], [43, 76, 3, 0],
+            [44, 79, 3, 2],
+            [48, 77, 2, 0], [49, 76, 1, 0], [50, 74, 1, 0], [51, 72, 0, 0],
+            [52, 74, 1, 1], [54, 71, 0, 0], [55, 72, 1, 0],
+            [56, 72, 0, 3]
+          ],
+          bass: [60, 55, 57, 53, 60, 55, 57, 53, 48, 55, 53, 55, 60, 55, 48, 55]
+        },
+        {
+          id: "soratobu",
+          name: "そらとぶリズム",
+          meta: "ノリのいいメロディー ・ 約40秒",
+          bpm: 120,
+          melody: [
+            [0, 76, 2, 0], [0.5, 76, 1, 0], [1, 79, 3, 0], [2, 76, 2, 0], [2.5, 74, 1, 0], [3, 72, 0, 0],
+            [4, 74, 1, 0], [5, 76, 2, 0], [6, 79, 3, 0], [7, 81, 3, 0],
+            [8, 79, 2, 0], [8.5, 76, 1, 0], [9, 74, 0, 0], [10, 76, 1, 0], [11, 72, 0, 0],
+            [12, 74, 1, 1], [14, 76, 2, 0], [15, 79, 3, 0],
+            [16, 81, 3, 0], [16.5, 79, 2, 0], [17, 76, 1, 0], [18, 79, 2, 0], [19, 76, 1, 0],
+            [20, 74, 0, 0], [21, 76, 1, 0], [22, 72, 0, 0], [23, 74, 1, 0],
+            [24, 76, 2, 1], [26, 79, 3, 0], [27, 81, 3, 0],
+            [28, 84, 3, 0], [29, 81, 2, 0], [30, 79, 1, 0], [31, 76, 0, 0],
+            [32, 74, 0, 0], [32.5, 76, 1, 0], [33, 79, 2, 0], [34, 81, 3, 0], [35, 79, 2, 0],
+            [36, 76, 1, 1], [38, 74, 0, 0], [39, 72, 0, 0],
+            [40, 76, 1, 0], [41, 79, 2, 0], [42, 81, 3, 0], [43, 84, 3, 0],
+            [44, 83, 2, 0], [45, 81, 3, 0], [46, 79, 2, 0], [47, 76, 1, 0],
+            [48, 79, 2, 2],
+            [52, 77, 1, 0], [53, 76, 0, 0], [54, 74, 0, 0], [55, 76, 1, 0],
+            [56, 72, 0, 3]
+          ],
+          bass: [48, 55, 53, 55, 48, 55, 53, 55, 50, 55, 53, 55, 48, 55, 53, 55]
+        },
+        {
+          id: "hayate",
+          name: "はやてのステップ",
+          meta: "アップテンポなメロディー ・ 約40秒",
+          bpm: 140,
+          melody: [
+            [0, 79, 3, 0], [0.5, 76, 2, 0], [1, 72, 1, 0], [1.5, 76, 2, 0], [2, 79, 3, 0], [3, 81, 3, 0],
+            [4, 79, 2, 0], [4.5, 76, 1, 0], [5, 74, 0, 0], [5.5, 76, 1, 0], [6, 79, 2, 0], [7, 76, 1, 0],
+            [8, 77, 2, 0], [8.5, 79, 3, 0], [9, 81, 3, 0], [10, 79, 2, 0], [11, 76, 1, 0],
+            [12, 74, 0, 0], [12.5, 76, 1, 0], [13, 79, 2, 0], [14, 81, 3, 1],
+            [16, 79, 2, 0], [16.5, 81, 3, 0], [17, 84, 3, 0], [18, 81, 2, 0], [19, 79, 1, 0],
+            [20, 76, 1, 0], [20.5, 79, 2, 0], [21, 81, 3, 0], [22, 79, 2, 0], [23, 76, 0, 0],
+            [24, 74, 0, 0], [24.5, 76, 1, 0], [25, 79, 2, 0], [26, 77, 1, 0], [27, 76, 0, 0],
+            [28, 79, 2, 1], [30, 81, 3, 0], [31, 79, 2, 0],
+            [32, 76, 1, 0], [32.5, 79, 2, 0], [33, 83, 3, 0], [34, 81, 2, 0], [35, 79, 1, 0],
+            [36, 81, 2, 0], [36.5, 79, 1, 0], [37, 76, 0, 0], [38, 74, 0, 0], [39, 76, 1, 0],
+            [40, 79, 2, 0], [41, 81, 3, 0], [42, 84, 3, 0], [43, 81, 2, 0],
+            [44, 79, 1, 2],
+            [48, 81, 3, 0], [48.5, 79, 2, 0], [49, 76, 1, 0], [50, 79, 2, 0], [51, 81, 3, 0],
+            [52, 76, 0, 0], [53, 79, 1, 0], [54, 81, 2, 0], [55, 84, 3, 0],
+            [56, 79, 2, 3]
+          ],
+          bass: [48, 55, 50, 55, 53, 55, 50, 55, 48, 55, 50, 55, 53, 55, 55, 55]
+        },
+        {
+          id: "popshine",
+          name: "ぽっぷシャイン",
+          meta: "明るくポップなメロディー ・ 約30秒",
+          bpm: 128,
+          melody: [
+            [0, 72, 1, 0], [0.5, 76, 2, 0], [1, 79, 3, 0], [1.5, 76, 2, 0], [2, 81, 3, 0], [3, 79, 2, 0],
+            [4, 84, 3, 0], [5, 81, 3, 0], [6, 79, 2, 1],
+            [8, 72, 1, 0], [8.5, 76, 2, 0], [9, 79, 3, 0], [9.5, 81, 3, 0], [10, 84, 3, 0], [11, 81, 3, 0],
+            [12, 79, 2, 0], [13, 76, 1, 0], [14, 74, 1, 1],
+            [16, 76, 2, 0], [16.5, 79, 3, 0], [17, 81, 3, 0], [18, 79, 2, 0], [19, 76, 1, 0],
+            [20, 77, 2, 0], [21, 79, 2, 0], [22, 76, 1, 1],
+            [24, 81, 3, 0], [24.5, 84, 3, 0], [25, 81, 3, 0], [26, 79, 2, 0], [27, 76, 1, 0],
+            [28, 74, 1, 0], [29, 76, 2, 0], [30, 72, 1, 1],
+            [32, 72, 1, 0], [33, 76, 2, 0], [34, 79, 3, 0], [35, 81, 3, 0],
+            [36, 84, 3, 0], [37, 81, 3, 0], [38, 79, 2, 0], [39, 76, 1, 0],
+            [40, 77, 2, 0], [41, 79, 3, 0], [42, 81, 3, 1],
+            [44, 79, 2, 0], [45, 76, 1, 0], [46, 74, 1, 0],
+            [48, 76, 2, 0], [48.5, 79, 3, 0], [49, 84, 3, 0], [50, 81, 3, 0], [51, 79, 2, 0],
+            [52, 76, 1, 0], [53, 74, 1, 0], [54, 72, 0, 1],
+            [56, 79, 2, 3]
+          ],
+          bass: [48, 55, 57, 53, 48, 55, 57, 53, 48, 55, 57, 53, 48, 55, 53, 55]
+        }
+      ];
+
+      /* ================= Difficulties =================
+         One song, three charts. The music (song.melody, bass, bpm)
+         never changes — only how many of its notes become playable
+         notes, so the same song can be played at any difficulty.
+           easy   : one note every 2 beats (main notes only)
+           normal : one note per beat (all on-beat melody notes)
+           hard   : every melody note, plus ornament notes on the
+                    off-beat (where the hat plays) at even beats */
+      const DIFFICULTIES = [
+        { id: "easy", name: "やさしい", stars: "★☆☆" },
+        { id: "normal", name: "ふつう", stars: "★★☆" },
+        { id: "hard", name: "むずかしい", stars: "★★★" }
+      ];
+
+      function laneFromMidi(m) { return m <= 73 ? 0 : m <= 77 ? 1 : m <= 80 ? 2 : 3; }
+
+      function generateChart(song, diffId) {
+        const src = song.melody.slice().sort((a, b) => a[0] - b[0]);
+        if (diffId === "easy") {
+          const out = [];
+          let lastWin = -1;
+          for (const n of src) {
+            const win = Math.floor(n[0] / 2);
+            if (win !== lastWin) { out.push(n); lastWin = win; }
+          }
+          const last = src[src.length - 1];
+          if (out[out.length - 1] !== last) out.push(last);
+          return out;
+        }
+        if (diffId === "normal") {
+          return src.filter((n) => Math.abs(n[0] - Math.round(n[0])) < 0.001);
+        }
+        // hard: all melody notes + ornament notes on off-beats
+        const out = src.slice();
+        for (let i = 0; i < src.length; i++) {
+          const n = src[i];
+          if (n[3] > 0) continue; // no ornament inside / right after a hold head
+          const next = src[i + 1];
+          const nextBeat = next ? next[0] : n[0] + 1;
+          if (nextBeat - n[0] < 1) continue; // no room for an off-beat note
+          if (Math.abs(n[0] % 2) > 0.001) continue; // ornaments on even beats only
+          const midi = next ? Math.round((n[1] + next[1]) / 2) : n[1] - 2;
+          out.push([n[0] + 0.5, midi, laneFromMidi(midi), 0]);
+        }
+        return out.sort((a, b) => a[0] - b[0]);
+      }
+
+      /* ================= DOM ================= */
+      const $ = (id) => document.getElementById(id);
+      const stageEl = $("stage"), lanesEl = $("lanes"), hitZoneEl = $("hitZone");
+      const stageFrameEl = $("stageFrame"), sparkleLayerEl = $("sparkleLayer"), feverBannerEl = $("feverBanner");
+      const scoreEl = $("score"), comboEl = $("combo"), lifeFillEl = $("lifeFill");
+      const judgeEl = $("judge");
+      const laneEls = Array.from(lanesEl.children);
+      const targetEls = Array.from(document.querySelectorAll(".target"));
+
+      const HIT_ZONE_H = 64;
+      const NOTE_H = 22;
+      const WIN = { perfect: 0.05, great: 0.10, good: 0.16 };
+
+      /* ================= State ================= */
+      let selectedSong = SONGS[0];
+      let selectedDifficulty = DIFFICULTIES[1]; // ふつう
+      let speedMul = 1;
+      let soundOn = true;
+
+      let audioCtx = null;
+      let masterGain = null;
+
+      let playing = false;
+      let paused = false;
+      let gameGen = 0; // increments on every (re)start so stale countdown loops stop
+      let rafId = null;
+      let startCtxTime = 0;   // audioCtx time at song position 0
+      let pauseSongPos = 0;   // song position when paused
+      let notes = [];          // runtime note objects
+      let scheduledUpTo = 0;   // beat scheduling cursor (seconds of song)
+      let schedTimer = null;
+
+      let score = 0, combo = 0, maxCombo = 0;
+      let counts = { perfect: 0, great: 0, good: 0, miss: 0 };
+      let fever = 60;
+      let feverWasMax = false;
+      let feverSparkleTimer = null;
+      let laneHeld = [false, false, false, false];
+      let lastJudgeAt = 0;
+
+      function songDuration(song) {
+        const spb = 60 / song.bpm;
+        let last = 0;
+        for (const n of song.melody) last = Math.max(last, n[0] + Math.max(n[3], 0.5));
+        return (last + 2) * spb;
+      }
+      function travelTime() { return 1.9 / speedMul; }
+
+      /* ================= Audio ================= */
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = 0.9;
+          masterGain.connect(audioCtx.destination);
+        }
+        if (audioCtx.state === "suspended") audioCtx.resume();
+      }
+      function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+      function playTone(freq, t, dur, type, vol, dest) {
+        if (!soundOn) return;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = type; o.frequency.value = freq;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(dest || masterGain);
+        o.start(t); o.stop(t + dur + 0.05);
+      }
+      function playKick(t) {
+        if (!soundOn) return;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(150, t);
+        o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+        g.gain.setValueAtTime(0.5, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        o.connect(g); g.connect(masterGain);
+        o.start(t); o.stop(t + 0.2);
+      }
+      let noiseBuf = null;
+      function playHat(t, open) {
+        if (!soundOn) return;
+        if (!noiseBuf) {
+          noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.1, audioCtx.sampleRate);
+          const d = noiseBuf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuf;
+        const f = audioCtx.createBiquadFilter();
+        f.type = "highpass"; f.frequency.value = 7000;
+        const g = audioCtx.createGain();
+        const dur = open ? 0.09 : 0.04;
+        g.gain.setValueAtTime(open ? 0.12 : 0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(f); f.connect(g); g.connect(masterGain);
+        src.start(t); src.stop(t + dur + 0.02);
+      }
+      function playTap(lane) {
+        if (!soundOn || !audioCtx) return;
+        const scale = [72, 76, 79, 84];
+        playTone(midiHz(scale[lane]), audioCtx.currentTime, 0.12, "triangle", 0.18);
+      }
+      function playCountTick(final) {
+        if (!soundOn || !audioCtx) return;
+        playTone(final ? 1320 : 880, audioCtx.currentTime, final ? 0.3 : 0.12, "sine", 0.2);
+      }
+      function playFeverJingle() {
+        if (!soundOn || !audioCtx) return;
+        const now = audioCtx.currentTime;
+        const seq = [72, 76, 79, 84, 88, 91];
+        seq.forEach((m, i) => {
+          playTone(midiHz(m), now + i * 0.07, 0.28, "triangle", 0.16);
+          playTone(midiHz(m + 12), now + i * 0.07, 0.18, "sine", 0.07);
+        });
+      }
+
+      /* ================= FEVER MAX sparkles ================= */
+      const SPARKLE_CHARS = ["✦", "✧", "★", "✶", "✷"];
+      const SPARKLE_COLORS = ["#ffe95c", "#ffd93b", "#ffb340", "#ff7ac8", "#7ee8fa", "#ffffff"];
+      const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Hard cap on live sparkles: past this the extra DOM nodes and
+      // paints cost far more than they add visually.
+      const SPARKLE_MAX_ALIVE = 14;
+      function spawnSparkle(delaySec) {
+        if (!sparkleLayerEl || reduceMotion) return;
+        if (sparkleLayerEl.childElementCount >= SPARKLE_MAX_ALIVE) return;
+        const s = document.createElement("span");
+        s.className = "sparkle";
+        s.textContent = SPARKLE_CHARS[Math.floor(Math.random() * SPARKLE_CHARS.length)];
+        s.style.left = (2 + Math.random() * 94) + "%";
+        s.style.top = (4 + Math.random() * 88) + "%";
+        s.style.fontSize = (13 + Math.random() * 22) + "px";
+        s.style.color = SPARKLE_COLORS[Math.floor(Math.random() * SPARKLE_COLORS.length)];
+        s.style.setProperty("--dx", (Math.random() * 56 - 28) + "px");
+        s.style.animationDuration = (0.7 + Math.random() * 0.6) + "s";
+        // Stagger via animation-delay instead of one setTimeout per
+        // sparkle (the burst used to arm ~34 timers at once).
+        if (delaySec) s.style.animationDelay = delaySec + "s";
+        s.addEventListener("animationend", () => { s.remove(); }, { once: true });
+        sparkleLayerEl.appendChild(s);
+      }
+      function spawnSparkleBurst(count) {
+        for (let i = 0; i < count; i++) {
+          spawnSparkle(Math.random() * 0.26);
+        }
+      }
+      function clearFeverEffect() {
+        feverWasMax = false;
+        if (feverSparkleTimer) { clearInterval(feverSparkleTimer); feverSparkleTimer = null; }
+        if (stageFrameEl) stageFrameEl.classList.remove("fever-max");
+        if (lifeFillEl) lifeFillEl.classList.remove("max");
+        if (sparkleLayerEl) sparkleLayerEl.innerHTML = "";
+        if (feverBannerEl) feverBannerEl.classList.remove("show");
+      }
+      function triggerFeverMax() {
+        if (stageFrameEl) stageFrameEl.classList.add("fever-max");
+        if (feverBannerEl) {
+          feverBannerEl.classList.remove("show");
+          void feverBannerEl.offsetWidth;
+          feverBannerEl.classList.add("show");
+        }
+        spawnSparkleBurst(14);
+        playFeverJingle();
+        if (!feverSparkleTimer && !reduceMotion) {
+          // One sparkle every 600ms (was 2–3 every 280ms): still a
+          // steady twinkle while MAX lasts, at a fraction of the
+          // DOM churn and paint cost.
+          feverSparkleTimer = setInterval(() => {
+            if (!feverWasMax || !playing || paused) return;
+            spawnSparkle(0);
+          }, 600);
+        }
+      }
+      function syncFeverMax() {
+        const isMax = fever >= 100;
+        lifeFillEl.classList.toggle("max", isMax);
+        if (isMax && !feverWasMax) {
+          feverWasMax = true;
+          triggerFeverMax();
+        } else if (!isMax && feverWasMax) {
+          feverWasMax = false;
+          if (feverSparkleTimer) { clearInterval(feverSparkleTimer); feverSparkleTimer = null; }
+          if (stageFrameEl) stageFrameEl.classList.remove("fever-max");
+        } else if (isMax && stageFrameEl) {
+          stageFrameEl.classList.add("fever-max");
+        }
+      }
+
+      /* Schedule the backing track (bass + drums + quiet guide melody)
+         a little ahead of the playhead while the song runs. */
+      function scheduleMusic() {
+        if (!playing || paused) return;
+        const song = selectedSong;
+        const spb = 60 / song.bpm;
+        const now = audioCtx.currentTime;
+        const horizon = (now - startCtxTime) + 0.35;
+        while (scheduledUpTo < horizon && scheduledUpTo < songDuration(song)) {
+          const t = startCtxTime + scheduledUpTo;
+          const beat = scheduledUpTo / spb;
+          const beatInt = Math.round(beat);
+          if (Math.abs(beat - beatInt) < 0.001) {
+            playKick(t);
+            if (beatInt % 4 === 0) {
+              const bassNote = song.bass[Math.floor(beatInt / 4) % song.bass.length];
+              playTone(midiHz(bassNote), t, spb * 3.4, "triangle", 0.16);
+            }
+          }
+          const half = beat * 2;
+          if (Math.abs(half - Math.round(half)) < 0.001 && Math.round(half) % 2 === 1) playHat(t, false);
+          // guide melody notes
+          for (const n of song.melody) {
+            const nt = n[0] * spb;
+            if (Math.abs(nt - scheduledUpTo) < 0.001) {
+              playTone(midiHz(n[1]), t, Math.max(n[3], 0.4) * spb * 0.9, "square", 0.045);
+            }
+          }
+          scheduledUpTo += spb / 2;
+        }
+      }
+
+      /* ================= Game flow ================= */
+      function buildNotes() {
+        const spb = 60 / selectedSong.bpm;
+        const chart = generateChart(selectedSong, selectedDifficulty.id);
+        notes = chart.map((n) => ({
+          time: n[0] * spb,
+          lane: n[2],
+          hold: n[3] * spb,
+          el: null,
+          state: "pending", // pending | holding | hit | missed
+          judged: false,
+          headKind: null, // judgement earned at the head of a hold note
+          headBase: 0
+        }));
+        notes.sort((a, b) => a.time - b.time);
+      }
+
+      function resetStats() {
+        score = 0; combo = 0; maxCombo = 0;
+        counts = { perfect: 0, great: 0, good: 0, miss: 0 };
+        fever = 60;
+        clearFeverEffect();
+        updateHud();
+      }
+
+      function updateHud() {
+        scoreEl.textContent = score.toLocaleString("ja-JP");
+        comboEl.textContent = combo;
+        lifeFillEl.style.width = Math.max(0, Math.min(100, fever)) + "%";
+        lifeFillEl.classList.toggle("low", fever < 30);
+        syncFeverMax();
+      }
+
+      function showJudge(kind, label) {
+        judgeEl.className = "judge " + kind;
+        judgeEl.textContent = label;
+        judgeEl.style.top = (hitLineY() - 92) + "px";
+        // restart animation
+        judgeEl.classList.remove("show");
+        void judgeEl.offsetWidth;
+        judgeEl.classList.add("show");
+        lastJudgeAt = performance.now();
+      }
+
+      function hitLineY() {
+        return stageEl.clientHeight - HIT_ZONE_H;
+      }
+
+      function startGame() {
+        ensureAudio();
+        // Clean up any notes / timers left over from a previous run
+        // so restarting mid-song (or while paused) starts truly fresh.
+        clearInterval(schedTimer);
+        cancelAnimationFrame(rafId);
+        for (const n of notes) if (n.el) { n.el.remove(); n.el = null; }
+        if (typeof activePointers !== "undefined") activePointers.clear();
+        for (let i = 0; i < 4; i++) {
+          laneEls[i].classList.remove("flash");
+          targetEls[i].classList.remove("on");
+        }
+        paused = false;
+        $("startOverlay").hidden = true;
+        $("resultOverlay").hidden = true;
+        $("countOverlay").hidden = true;
+        resetStats();
+        buildNotes();
+        laneHeld = [false, false, false, false];
+
+        // countdown 3-2-1-GO using audio clock
+        const countOverlay = $("countOverlay");
+        const countNum = $("countNum");
+        countOverlay.hidden = false;
+        playing = true;
+        paused = false;
+        $("pauseBtn").textContent = "⏸ 一時停止";
+        $("pauseBtn").setAttribute("aria-pressed", "false");
+
+        const leadIn = 2.4; // seconds before song position 0
+        startCtxTime = audioCtx.currentTime + leadIn;
+        scheduledUpTo = 0;
+        clearInterval(schedTimer);
+        schedTimer = setInterval(scheduleMusic, 80);
+
+        const myGen = ++gameGen;
+        let shown = -1;
+        const countTick = () => {
+          if (!playing || myGen !== gameGen) return;
+          const remain = startCtxTime - audioCtx.currentTime;
+          const c = Math.ceil(remain - 0.4);
+          if (remain <= 0.05) {
+            countNum.textContent = "GO!";
+            if (shown !== 0) { playCountTick(true); shown = 0; }
+            setTimeout(() => { if (myGen === gameGen) countOverlay.hidden = true; }, 450);
+            return;
+          }
+          if (c >= 1 && c <= 3 && c !== shown) {
+            shown = c;
+            countNum.textContent = c;
+            playCountTick(false);
+          }
+          requestAnimationFrame(countTick);
+        };
+        requestAnimationFrame(countTick);
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function songPos() {
+        if (!audioCtx) return 0;
+        if (paused) return pauseSongPos;
+        return audioCtx.currentTime - startCtxTime;
+      }
+
+      function frame() {
+        if (!playing) return;
+        if (!paused) {
+          const pos = songPos();
+          render(pos);
+          updateGame(pos);
+          if (pos > songDuration(selectedSong) + 0.5) { finishGame(); return; }
+        }
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function render(pos) {
+        const H = stageEl.clientHeight;
+        const lineY = H - HIT_ZONE_H;
+        const travel = travelTime();
+        hitZoneEl.style.top = lineY + "px";
+        for (const n of notes) {
+          const dt = n.time - pos;
+          if (n.state === "hit" || n.state === "missed") {
+            if (n.el) { n.el.remove(); n.el = null; }
+            continue;
+          }
+          if (dt > travel) {
+            if (n.el) { n.el.remove(); n.el = null; }
+            continue;
+          }
+          if (!n.el) {
+            const el = document.createElement("div");
+            el.className = "note" + (n.hold > 0 ? " hold" : "");
+            el.dataset.lane = n.lane;
+            laneEls[n.lane].appendChild(el);
+            n.el = el;
+          }
+          const prog = 1 - dt / travel; // 0 at top, 1 at line
+          const headY = prog * lineY;
+          if (n.hold > 0) {
+            const tailProg = 1 - (dt + n.hold) / travel;
+            const tailY = Math.max(0, tailProg * lineY);
+            n.el.style.top = tailY + "px";
+            n.el.style.height = Math.max(NOTE_H, headY - tailY) + "px";
+            n.el.style.transform = "none";
+            n.el.classList.toggle("holding", n.state === "holding");
+            n.el.style.opacity = n.state === "holding" ? "1" : "0.92";
+          } else {
+            n.el.style.transform = "translateY(" + (headY - NOTE_H) + "px)";
+          }
+        }
+      }
+
+      function updateGame(pos) {
+        for (const n of notes) {
+          if (n.state === "pending" && pos - n.time > WIN.good) {
+            n.state = "missed";
+            n.judged = true;
+            counts.miss++;
+            combo = 0;
+            fever = Math.max(0, fever - 6);
+            showJudge("miss", "MISS");
+            updateHud();
+          }
+          if (n.state === "holding") {
+            const end = n.time + n.hold;
+            // Small grace at the very end: letting go within the last
+            // 0.12s still counts as holding it to the end.
+            const GRACE = 0.12;
+            if (!laneHeld[n.lane]) {
+              if (pos >= end - GRACE) {
+                // Released just before the tail passed — counts as held.
+                n.state = "hit";
+                n.judged = true;
+                applyHit(n.headKind || "good", n.headBase || 100);
+              } else {
+                // Released early: the hold is broken, no OK judgement.
+                // The note is NOT counted as hit no matter how briefly
+                // it was pressed at the start.
+                n.state = "missed";
+                n.judged = true;
+                if (n.el) n.el.classList.remove("holding");
+                counts.miss++;
+                combo = 0;
+                fever = Math.max(0, fever - 6);
+                showJudge("miss", "MISS");
+                updateHud();
+              }
+            } else if (pos >= end) {
+              // Held all the way to the end: only now is it judged,
+              // using the timing earned when the head was pressed.
+              n.state = "hit";
+              n.judged = true;
+              applyHit(n.headKind || "perfect", n.headBase || 300);
+            }
+          }
+        }
+      }
+
+      function applyHit(kind, base) {
+        counts[kind]++;
+        combo++;
+        maxCombo = Math.max(maxCombo, combo);
+        const bonus = Math.min(combo, 100);
+        score += base + bonus;
+        fever = Math.min(100, fever + (kind === "perfect" ? 3 : kind === "great" ? 2 : 1));
+        showJudge(kind, kind.toUpperCase());
+        comboEl.classList.remove("pop");
+        void comboEl.offsetWidth;
+        comboEl.classList.add("pop");
+        updateHud();
+      }
+
+      function pressLane(lane) {
+        laneHeld[lane] = true;
+        laneEls[lane].classList.add("flash");
+        targetEls[lane].classList.add("on");
+        if (!playing || paused) return;
+        playTap(lane);
+        const pos = songPos();
+        // nearest pending note in this lane
+        let best = null, bestAbs = Infinity;
+        for (const n of notes) {
+          if (n.lane !== lane || n.state !== "pending") continue;
+          const d = Math.abs(pos - n.time);
+          if (d < bestAbs) { bestAbs = d; best = n; }
+          if (n.time - pos > WIN.good) break;
+        }
+        if (!best || bestAbs > WIN.good) return;
+        if (best.hold > 0) {
+          // Long note: pressing it NEVER judges it on the spot.
+          // Remember how accurate the head press was, enter the
+          // holding state, and judge only when the tail reaches the
+          // line while the lane is still held (see updateGame).
+          // Pressing late (but within the window) also starts the hold —
+          // the old `pos < time + 0.02` check instantly judged those
+          // as OK/GREAT, which is the bug being fixed.
+          if (bestAbs <= WIN.perfect) { best.headKind = "perfect"; best.headBase = 300; }
+          else if (bestAbs <= WIN.great) { best.headKind = "great"; best.headBase = 200; }
+          else { best.headKind = "good"; best.headBase = 100; }
+          best.state = "holding";
+          if (best.el) best.el.classList.add("holding");
+          showJudge("hold", "HOLD…");
+          return;
+        }
+        best.state = "hit";
+        if (bestAbs <= WIN.perfect) applyHit("perfect", 300);
+        else if (bestAbs <= WIN.great) applyHit("great", 200);
+        else applyHit("good", 100);
+      }
+
+      function releaseLane(lane) {
+        laneHeld[lane] = false;
+        laneEls[lane].classList.remove("flash");
+        targetEls[lane].classList.remove("on");
+      }
+
+      function finishGame() {
+        playing = false;
+        clearInterval(schedTimer);
+        if (feverSparkleTimer) { clearInterval(feverSparkleTimer); feverSparkleTimer = null; }
+        if (feverWasMax) spawnSparkleBurst(10);
+        cancelAnimationFrame(rafId);
+        for (const n of notes) if (n.el) { n.el.remove(); n.el = null; }
+        const total = counts.perfect + counts.great + counts.good + counts.miss;
+        const ratio = total ? (counts.perfect * 1 + counts.great * 0.7 + counts.good * 0.4) / total : 0;
+        let rank = "C";
+        if (ratio >= 0.92) rank = "S";
+        else if (ratio >= 0.8) rank = "A";
+        else if (ratio >= 0.6) rank = "B";
+        $("rank").textContent = rank;
+        $("resultSong").textContent = selectedSong.name + " ・ " + selectedDifficulty.name;
+        $("fcBadge").innerHTML = (counts.miss === 0 && total > 0)
+          ? '<span class="fc-badge">FULL COMBO!</span>' : "";
+        $("rPerfect").textContent = counts.perfect;
+        $("rGreat").textContent = counts.great;
+        $("rGood").textContent = counts.good;
+        $("rMiss").textContent = counts.miss;
+        $("rCombo").textContent = maxCombo;
+        $("rScore").textContent = score.toLocaleString("ja-JP");
+        $("resultOverlay").hidden = false;
+      }
+
+      function stopToMenu() {
+        playing = false;
+        paused = false;
+        gameGen++; // stop any in-flight countdown loop
+        // If we were paused, the audio clock is suspended — resume it
+        // so sounds on the title screen (song select ticks) work again.
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        $("pauseBtn").textContent = "⏸ 一時停止";
+        $("pauseBtn").setAttribute("aria-pressed", "false");
+        clearInterval(schedTimer);
+        cancelAnimationFrame(rafId);
+        for (const n of notes) if (n.el) { n.el.remove(); n.el = null; }
+        if (typeof activePointers !== "undefined") activePointers.clear();
+        laneHeld = [false, false, false, false];
+        for (let i = 0; i < 4; i++) {
+          laneEls[i].classList.remove("flash");
+          targetEls[i].classList.remove("on");
+        }
+        $("resultOverlay").hidden = true;
+        $("countOverlay").hidden = true;
+        $("startOverlay").hidden = false;
+        resetStats();
+      }
+
+      function restartGame() {
+        // Works during play, during the countdown, and while paused.
+        // startGame() resumes the audio clock and resets everything.
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        paused = false;
+        startGame();
+      }
+
+      function togglePause() {
+        if (!playing) return;
+        ensureAudio();
+        if (!paused) {
+          pauseSongPos = audioCtx.currentTime - startCtxTime;
+          paused = true;
+          audioCtx.suspend();
+          $("pauseBtn").textContent = "▶ 再開する";
+          $("pauseBtn").setAttribute("aria-pressed", "true");
+        } else {
+          startCtxTime = audioCtx.currentTime - pauseSongPos;
+          paused = false;
+          audioCtx.resume();
+          $("pauseBtn").textContent = "⏸ 一時停止";
+          $("pauseBtn").setAttribute("aria-pressed", "false");
+        }
+      }
+
+      /* ================= Input ================= */
+      const KEYMAP = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 };
+      document.addEventListener("keydown", (e) => {
+        if (e.repeat) return;
+        const lane = KEYMAP[e.code];
+        if (lane !== undefined) { e.preventDefault(); pressLane(lane); }
+        if (e.code === "KeyR" && playing) { e.preventDefault(); restartGame(); }
+        if (e.code === "Space" && !playing && $("startOverlay").hidden === false) {
+          e.preventDefault(); startGame();
+        }
+      });
+      document.addEventListener("keyup", (e) => {
+        const lane = KEYMAP[e.code];
+        if (lane !== undefined) releaseLane(lane);
+      });
+
+      // Touch / mouse on lanes: compute lane from x position
+      function laneFromEvent(e) {
+        const r = stageEl.getBoundingClientRect();
+        const x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+        const lane = Math.floor((x / r.width) * 4);
+        return Math.max(0, Math.min(3, lane));
+      }
+      const activePointers = new Map();
+      stageEl.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".overlay") || e.target.closest("button")) return;
+        const lane = laneFromEvent(e);
+        activePointers.set(e.pointerId, lane);
+        pressLane(lane);
+        e.preventDefault();
+      });
+      stageEl.addEventListener("pointerup", (e) => {
+        const lane = activePointers.get(e.pointerId);
+        if (lane !== undefined) { releaseLane(lane); activePointers.delete(e.pointerId); }
+      });
+      stageEl.addEventListener("pointercancel", (e) => {
+        const lane = activePointers.get(e.pointerId);
+        if (lane !== undefined) { releaseLane(lane); activePointers.delete(e.pointerId); }
+      });
+      stageEl.addEventListener("pointerleave", (e) => {
+        const lane = activePointers.get(e.pointerId);
+        if (lane !== undefined) { releaseLane(lane); activePointers.delete(e.pointerId); }
+      });
+
+      /* ================= UI wiring ================= */
+      const songListEl = $("songList");
+      for (const song of SONGS) {
+        const b = document.createElement("button");
+        b.className = "song-btn" + (song === selectedSong ? " selected" : "");
+        b.innerHTML = '<span><span class="song-name"></span><div class="song-meta"></div></span><span class="stars"></span>';
+        b.querySelector(".song-name").textContent = song.name;
+        b.querySelector(".song-meta").textContent = song.meta;
+        b.querySelector(".stars").textContent = "BPM " + song.bpm;
+        b.addEventListener("click", () => {
+          selectedSong = song;
+          for (const el of songListEl.children) el.classList.remove("selected");
+          b.classList.add("selected");
+          updateDiffCounts();
+          ensureAudio();
+          playCountTick(false);
+        });
+        songListEl.appendChild(b);
+      }
+
+      const diffListEl = $("diffList");
+      const diffBtns = [];
+      for (const diff of DIFFICULTIES) {
+        const b = document.createElement("button");
+        b.className = "diff-btn" + (diff === selectedDifficulty ? " selected" : "");
+        b.innerHTML = '<span class="diff-name"></span><span class="diff-stars"></span><span class="diff-count"></span>';
+        b.querySelector(".diff-name").textContent = diff.name;
+        b.querySelector(".diff-stars").textContent = diff.stars;
+        b.addEventListener("click", () => {
+          selectedDifficulty = diff;
+          for (const el of diffListEl.children) el.classList.remove("selected");
+          b.classList.add("selected");
+          ensureAudio();
+          playCountTick(false);
+        });
+        diffListEl.appendChild(b);
+        diffBtns.push({ diff, countEl: b.querySelector(".diff-count") });
+      }
+      function updateDiffCounts() {
+        for (const { diff, countEl } of diffBtns) {
+          countEl.textContent = generateChart(selectedSong, diff.id).length + " ノーツ";
+        }
+      }
+      updateDiffCounts();
+
+      $("startBtn").addEventListener("click", startGame);
+      $("retryBtn").addEventListener("click", startGame);
+      $("backBtn").addEventListener("click", stopToMenu);
+      $("pauseBtn").addEventListener("click", togglePause);
+      $("restartBtn").addEventListener("click", restartGame);
+      $("titleBtn").addEventListener("click", stopToMenu);
+      $("soundBtn").addEventListener("click", () => {
+        soundOn = !soundOn;
+        $("soundBtn").textContent = soundOn ? "🔊 音あり" : "🔇 音なし";
+        $("soundBtn").setAttribute("aria-pressed", String(soundOn));
+        if (soundOn) ensureAudio();
+      });
+      $("speedSel").addEventListener("change", (e) => {
+        speedMul = parseFloat(e.target.value);
+      });
+
+      // Position hit zone / judge on load & resize
+      function layout() {
+        hitZoneEl.style.top = hitLineY() + "px";
+        judgeEl.style.top = (hitLineY() - 92) + "px";
+      }
+      window.addEventListener("resize", layout);
+      layout();
+      updateHud();
+    </script>
+  </body>
+</html>
